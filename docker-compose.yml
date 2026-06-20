@@ -1,0 +1,92 @@
+# Automail_AI — optimized compose. Place at the repo ROOT (backend/ and
+# frontend/ as siblings), run:  docker compose up --build
+#
+# Startup is health-gated: mongo must be HEALTHY before backend starts,
+# backend must be HEALTHY before frontend and poller start. The backend image
+# is built ONCE and reused by the poller (no second build). Secrets come from a
+# root .env file (MONGO_USER / MONGO_PASS) instead of being hardcoded.
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASS:-admin}
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - automail
+    # Not published to the host by default (safer). Uncomment to use Compass.
+    # ports:
+    #   - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend:
+    build: ./backend
+    image: automail-backend:latest        # named so the poller can reuse it
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER:-admin}:${MONGO_PASS:-admin}@mongo:27017
+    volumes:
+      - ./backend/chroma_db:/app/chroma_db  # prebuilt index — do not re-chunk
+      - ./backend/pdfs:/app/pdfs
+    networks:
+      - automail
+    ports:
+      - "8000:8000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    # Healthcheck is defined in backend/Dockerfile (GET / -> 200).
+
+  frontend:
+    build: ./frontend
+    image: automail-frontend:latest
+    restart: unless-stopped
+    networks:
+      - automail
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  poller:
+    build: ./backend                          # build locally, don't pull
+    image: automail-backend:latest            # reuse the backend image
+    restart: unless-stopped
+    command: ["python", "poller.py"]
+    env_file:
+      - ./backend/.env
+    environment:
+      BACKEND_URL: http://backend:8000
+    volumes:
+      # Persist the Gmail OAuth token so it survives restarts.
+      # Authenticate once on the host to create token.json, THEN start compose.
+      - ./backend/token.json:/app/token.json
+    networks:
+      - automail
+    depends_on:
+      backend:
+        condition: service_healthy
+
+networks:
+  automail:
+    driver: bridge
+
+volumes:
+  mongo_data:

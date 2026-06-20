@@ -1,0 +1,13 @@
+chroma_db/
+.env/
+.pdfs/
+
+.token.json/
+token.json
+venv/
+__pycache__/
+chroma_db/
+token.json
+.env
+config.py
+*.pdf

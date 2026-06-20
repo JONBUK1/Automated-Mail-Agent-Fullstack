@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+pydantic
+python-dotenv
+openai
+langgraph
+langgraph-checkpoint-mongodb
+pymongo
+boto3
+requests
+google-api-python-client
+google-auth-oauthlib
+beautifulsoup4
+chromadb
+langchain-community
+langchain-text-splitters
+pypdf
